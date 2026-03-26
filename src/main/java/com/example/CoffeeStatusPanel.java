@@ -10,7 +10,7 @@ public class CoffeeStatusPanel extends JPanel {
     private static final Color COLOR_GRAY = Color.GRAY;
 
     private final JLabel statusLabel;
-    private final JButton refreshButton;
+    private final JButton toggleButton;
 
     public CoffeeStatusPanel() {
         setLayout(new FlowLayout(FlowLayout.CENTER, 8, 0));
@@ -18,10 +18,10 @@ public class CoffeeStatusPanel extends JPanel {
         statusLabel.setFont(new Font("SansSerif", Font.PLAIN, 16));
         statusLabel.setForeground(COLOR_GRAY);
 
-        refreshButton = new JButton("Refresh");
+        toggleButton = new JButton("Kveikja");
 
         add(statusLabel);
-        add(refreshButton);
+        add(toggleButton);
     }
 
     public void updateStatus(String deviceName, MerossCloudClient.ToggleState state) {
@@ -31,14 +31,17 @@ public class CoffeeStatusPanel extends JPanel {
             case ON -> {
                 statusLabel.setText(prefix + "Your coffee machine is turned on");
                 statusLabel.setForeground(COLOR_ON);
+                toggleButton.setText("Slökkva");
             }
             case OFF -> {
                 statusLabel.setText(prefix + "Your coffee machine is turned off");
                 statusLabel.setForeground(COLOR_OFF);
+                toggleButton.setText("Kveikja");
             }
             case UNREACHABLE -> {
                 statusLabel.setText("Coffee machine unreachable");
                 statusLabel.setForeground(COLOR_GRAY);
+                toggleButton.setText("Kveikja");
             }
         }
     }
@@ -47,9 +50,9 @@ public class CoffeeStatusPanel extends JPanel {
         if (loading) {
             statusLabel.setText("Checking...");
             statusLabel.setForeground(COLOR_GRAY);
-            refreshButton.setEnabled(false);
+            toggleButton.setEnabled(false);
         } else {
-            refreshButton.setEnabled(true);
+            toggleButton.setEnabled(true);
         }
     }
 
@@ -61,7 +64,7 @@ public class CoffeeStatusPanel extends JPanel {
         return statusLabel.getForeground();
     }
 
-    public JButton getRefreshButton() {
-        return refreshButton;
+    public JButton getToggleButton() {
+        return toggleButton;
     }
 }

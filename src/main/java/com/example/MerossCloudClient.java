@@ -43,6 +43,11 @@ public class MerossCloudClient {
     @FunctionalInterface
     public interface MqttTransport {
         String queryDevice(String broker, AuthCredentials auth, String deviceUuid, String namespace) throws Exception;
+
+        default String sendCommand(String broker, AuthCredentials auth, String deviceUuid,
+                                   String namespace, String method, String payload) throws Exception {
+            throw new UnsupportedOperationException("sendCommand not implemented");
+        }
     }
 
     private static final Gson GSON = new Gson();
@@ -77,64 +82,78 @@ public class MerossCloudClient {
     }
 
     public static MqttTransport defaultMqttTransport() {
-        return (broker, auth, deviceUuid, namespace) -> {
-            String md5Hash = md5(auth.userid() + auth.key());
-            String clientId = "app:" + md5Hash;
-            String username = auth.userid();
-            String password = md5Hash;
+        return new MqttTransport() {
+            @Override
+            public String queryDevice(String broker, AuthCredentials auth,
+                                      String deviceUuid, String namespace) throws Exception {
+                return sendCommand(broker, auth, deviceUuid, namespace, "GET", null);
+            }
 
-            String subscribeTopic = "/app/" + auth.userid() + "-" + md5Hash + "/subscribe";
-            String publishTopic = "/appliance/" + deviceUuid + "/subscribe";
+            @Override
+            public String sendCommand(String broker, AuthCredentials auth, String deviceUuid,
+                                      String namespace, String method, String payload) throws Exception {
+                String md5Hash = md5(auth.userid() + auth.key());
+                String clientId = "app:" + md5Hash;
+                String username = auth.userid();
+                String password = md5Hash;
 
-            var mqttClient = new org.eclipse.paho.client.mqttv3.MqttClient(
-                    broker, clientId, new org.eclipse.paho.client.mqttv3.persist.MemoryPersistence());
+                String subscribeTopic = "/app/" + auth.userid() + "-" + md5Hash + "/subscribe";
+                String publishTopic = "/appliance/" + deviceUuid + "/subscribe";
 
-            var connOpts = new org.eclipse.paho.client.mqttv3.MqttConnectOptions();
-            connOpts.setUserName(username);
-            connOpts.setPassword(password.toCharArray());
-            connOpts.setConnectionTimeout(10);
-            connOpts.setKeepAliveInterval(30);
-            connOpts.setCleanSession(true);
+                var mqttClient = new org.eclipse.paho.client.mqttv3.MqttClient(
+                        broker, clientId, new org.eclipse.paho.client.mqttv3.persist.MemoryPersistence());
 
-            var responseHolder = new java.util.concurrent.CompletableFuture<String>();
+                var connOpts = new org.eclipse.paho.client.mqttv3.MqttConnectOptions();
+                connOpts.setUserName(username);
+                connOpts.setPassword(password.toCharArray());
+                connOpts.setConnectionTimeout(10);
+                connOpts.setKeepAliveInterval(30);
+                connOpts.setCleanSession(true);
 
-            try {
-                mqttClient.connect(connOpts);
-                mqttClient.subscribe(subscribeTopic, 1, (topic, msg) -> {
-                    String payload = new String(msg.getPayload(), StandardCharsets.UTF_8);
-                    if (!responseHolder.isDone()) {
-                        responseHolder.complete(payload);
+                var responseHolder = new java.util.concurrent.CompletableFuture<String>();
+
+                try {
+                    mqttClient.connect(connOpts);
+                    mqttClient.subscribe(subscribeTopic, 1, (topic, msg) -> {
+                        String msgPayload = new String(msg.getPayload(), StandardCharsets.UTF_8);
+                        if (!responseHolder.isDone()) {
+                            responseHolder.complete(msgPayload);
+                        }
+                    });
+
+                    Thread.sleep(500);
+
+                    String messageId = UUID.randomUUID().toString().replace("-", "");
+                    long timestamp = System.currentTimeMillis() / 1000;
+                    String sign = md5(messageId + auth.key() + timestamp);
+
+                    JsonObject header = new JsonObject();
+                    header.addProperty("from", subscribeTopic);
+                    header.addProperty("messageId", messageId);
+                    header.addProperty("method", method);
+                    header.addProperty("namespace", namespace);
+                    header.addProperty("payloadVersion", 1);
+                    header.addProperty("sign", sign);
+                    header.addProperty("timestamp", timestamp);
+
+                    JsonObject request = new JsonObject();
+                    request.add("header", header);
+                    if (payload != null) {
+                        request.add("payload", GSON.fromJson(payload, JsonObject.class));
+                    } else {
+                        request.add("payload", new JsonObject());
                     }
-                });
 
-                Thread.sleep(500);
+                    var mqttMsg = new org.eclipse.paho.client.mqttv3.MqttMessage(
+                            GSON.toJson(request).getBytes(StandardCharsets.UTF_8));
+                    mqttMsg.setQos(1);
+                    mqttClient.publish(publishTopic, mqttMsg);
 
-                String messageId = UUID.randomUUID().toString().replace("-", "");
-                long timestamp = System.currentTimeMillis() / 1000;
-                String sign = md5(messageId + auth.key() + timestamp);
-
-                JsonObject header = new JsonObject();
-                header.addProperty("from", subscribeTopic);
-                header.addProperty("messageId", messageId);
-                header.addProperty("method", "GET");
-                header.addProperty("namespace", namespace);
-                header.addProperty("payloadVersion", 1);
-                header.addProperty("sign", sign);
-                header.addProperty("timestamp", timestamp);
-
-                JsonObject request = new JsonObject();
-                request.add("header", header);
-                request.add("payload", new JsonObject());
-
-                var mqttMsg = new org.eclipse.paho.client.mqttv3.MqttMessage(
-                        GSON.toJson(request).getBytes(StandardCharsets.UTF_8));
-                mqttMsg.setQos(1);
-                mqttClient.publish(publishTopic, mqttMsg);
-
-                return responseHolder.get(10, java.util.concurrent.TimeUnit.SECONDS);
-            } finally {
-                try { mqttClient.disconnect(1000); } catch (Exception ignored) {}
-                try { mqttClient.close(); } catch (Exception ignored) {}
+                    return responseHolder.get(10, java.util.concurrent.TimeUnit.SECONDS);
+                } finally {
+                    try { mqttClient.disconnect(1000); } catch (Exception ignored) {}
+                    try { mqttClient.close(); } catch (Exception ignored) {}
+                }
             }
         };
     }
@@ -210,6 +229,20 @@ public class MerossCloudClient {
             throw e;
         } catch (Exception e) {
             throw new RuntimeException("Failed to list devices", e);
+        }
+    }
+
+    public ToggleState toggleDevice(AuthCredentials auth, String deviceUuid, boolean turnOn) {
+        try {
+            String broker = MQTT_BROKER;
+            if (auth.domain() != null && !auth.domain().isEmpty()) {
+                broker = "ssl://" + auth.domain() + ":2001";
+            }
+            String payload = "{\"togglex\":{\"channel\":0,\"onoff\":" + (turnOn ? 1 : 0) + "}}";
+            mqtt.sendCommand(broker, auth, deviceUuid, "Appliance.Control.ToggleX", "SET", payload);
+            return queryStatus(auth, deviceUuid);
+        } catch (Exception e) {
+            return ToggleState.UNREACHABLE;
         }
     }
 

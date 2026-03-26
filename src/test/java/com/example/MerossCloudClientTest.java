@@ -145,4 +145,101 @@ class MerossCloudClientTest {
         assertThat(client.queryStatus(auth, "device-uuid-1"))
                 .isEqualTo(MerossCloudClient.ToggleState.UNREACHABLE);
     }
+
+    @Test
+    void toggleDevice_turnsOnAndReturnsOnAfterVerification() {
+        MerossCloudClient.HttpTransport fakeHttp = (url, body, headers) -> "";
+        MerossCloudClient.MqttTransport fakeMqtt = new MerossCloudClient.MqttTransport() {
+            @Override
+            public String queryDevice(String broker, MerossCloudClient.AuthCredentials auth,
+                                      String deviceUuid, String namespace) {
+                return """
+                    {
+                      "header": {"namespace": "Appliance.System.All"},
+                      "payload": {
+                        "all": {
+                          "digest": {
+                            "togglex": [{"channel": 0, "onoff": 1}]
+                          }
+                        }
+                      }
+                    }
+                    """;
+            }
+
+            @Override
+            public String sendCommand(String broker, MerossCloudClient.AuthCredentials auth,
+                                      String deviceUuid, String namespace, String method,
+                                      String payload) {
+                return "{}";
+            }
+        };
+
+        MerossCloudClient client = new MerossCloudClient(fakeHttp, fakeMqtt);
+        var auth = new MerossCloudClient.AuthCredentials("token", "userid", "key", null);
+
+        assertThat(client.toggleDevice(auth, "device-uuid-1", true))
+                .isEqualTo(MerossCloudClient.ToggleState.ON);
+    }
+
+    @Test
+    void toggleDevice_turnsOffAndReturnsOffAfterVerification() {
+        MerossCloudClient.HttpTransport fakeHttp = (url, body, headers) -> "";
+        MerossCloudClient.MqttTransport fakeMqtt = new MerossCloudClient.MqttTransport() {
+            @Override
+            public String queryDevice(String broker, MerossCloudClient.AuthCredentials auth,
+                                      String deviceUuid, String namespace) {
+                return """
+                    {
+                      "header": {"namespace": "Appliance.System.All"},
+                      "payload": {
+                        "all": {
+                          "digest": {
+                            "togglex": [{"channel": 0, "onoff": 0}]
+                          }
+                        }
+                      }
+                    }
+                    """;
+            }
+
+            @Override
+            public String sendCommand(String broker, MerossCloudClient.AuthCredentials auth,
+                                      String deviceUuid, String namespace, String method,
+                                      String payload) {
+                return "{}";
+            }
+        };
+
+        MerossCloudClient client = new MerossCloudClient(fakeHttp, fakeMqtt);
+        var auth = new MerossCloudClient.AuthCredentials("token", "userid", "key", null);
+
+        assertThat(client.toggleDevice(auth, "device-uuid-1", false))
+                .isEqualTo(MerossCloudClient.ToggleState.OFF);
+    }
+
+    @Test
+    void toggleDevice_returnsUnreachableWhenMqttFails() {
+        MerossCloudClient.HttpTransport fakeHttp = (url, body, headers) -> "";
+        MerossCloudClient.MqttTransport fakeMqtt = new MerossCloudClient.MqttTransport() {
+            @Override
+            public String queryDevice(String broker, MerossCloudClient.AuthCredentials auth,
+                                      String deviceUuid, String namespace) {
+                throw new RuntimeException("Connection refused");
+            }
+
+            @Override
+            public String sendCommand(String broker, MerossCloudClient.AuthCredentials auth,
+                                      String deviceUuid, String namespace, String method,
+                                      String payload) throws Exception {
+                throw new Exception("Connection refused");
+            }
+        };
+
+        MerossCloudClient client = new MerossCloudClient(fakeHttp, fakeMqtt);
+        var auth = new MerossCloudClient.AuthCredentials("token", "userid", "key", null);
+
+        assertThat(client.toggleDevice(auth, "device-uuid-1", true))
+                .isEqualTo(MerossCloudClient.ToggleState.UNREACHABLE);
+    }
 }

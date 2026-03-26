@@ -41,18 +41,39 @@ class CoffeeStatusPanelTest {
     }
 
     @Test
-    void refreshButtonDisablesDuringLoading() {
+    void toggleButtonDisablesDuringLoading() {
         panel.setLoading(true);
 
         assertThat(panel.getStatusText()).isEqualTo("Checking...");
-        assertThat(panel.getRefreshButton().isEnabled()).isFalse();
+        assertThat(panel.getToggleButton().isEnabled()).isFalse();
     }
 
     @Test
-    void refreshButtonReEnablesAfterLoading() {
+    void toggleButtonReEnablesAfterLoading() {
         panel.setLoading(true);
         panel.setLoading(false);
 
-        assertThat(panel.getRefreshButton().isEnabled()).isTrue();
+        assertThat(panel.getToggleButton().isEnabled()).isTrue();
+    }
+
+    @Test
+    void toggleButtonShowsSlökkva_whenDeviceIsOn() {
+        panel.updateStatus("MSS310", MerossCloudClient.ToggleState.ON);
+
+        assertThat(panel.getToggleButton().getText()).isEqualTo("Slökkva");
+    }
+
+    @Test
+    void toggleButtonShowsKveikja_whenDeviceIsOff() {
+        panel.updateStatus("MSS310", MerossCloudClient.ToggleState.OFF);
+
+        assertThat(panel.getToggleButton().getText()).isEqualTo("Kveikja");
+    }
+
+    @Test
+    void toggleButtonShowsKveikja_whenDeviceIsUnreachable() {
+        panel.updateStatus("MSS310", MerossCloudClient.ToggleState.UNREACHABLE);
+
+        assertThat(panel.getToggleButton().getText()).isEqualTo("Kveikja");
     }
 }

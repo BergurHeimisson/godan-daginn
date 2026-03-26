@@ -48,6 +48,7 @@ public class HelloBergurApp extends JFrame {
     private JLabel feelsLabel;
     private CoffeeStatusPanel coffeeStatusPanel;
     private final MerossCloudClient cloudClient = new MerossCloudClient(MerossCloudClient.defaultHttpTransport());
+    private MerossCloudClient.ToggleState lastKnownState = MerossCloudClient.ToggleState.UNREACHABLE;
 
     // ── Constructor ──────────────────────────────────────────────────────────
     public HelloBergurApp() {
@@ -116,7 +117,7 @@ public class HelloBergurApp extends JFrame {
 
         coffeeStatusPanel = new CoffeeStatusPanel();
         coffeeStatusPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
-        coffeeStatusPanel.getRefreshButton().addActionListener(e -> refreshCoffeeStatus());
+        coffeeStatusPanel.getToggleButton().addActionListener(e -> toggleCoffeeMachine());
         panel.add(coffeeStatusPanel);
 
         panel.add(Box.createVerticalGlue());
@@ -196,6 +197,9 @@ public class HelloBergurApp extends JFrame {
         JMenuItem coffeeItem = new JMenuItem("Coffee Machine");
         coffeeItem.addActionListener(e -> openCoffeeSettings());
         settingsMenu.add(coffeeItem);
+        JMenuItem refreshItem = new JMenuItem("Refresh Coffee Status");
+        refreshItem.addActionListener(e -> refreshCoffeeStatus());
+        settingsMenu.add(refreshItem);
         bar.add(settingsMenu);
 
         return bar;
@@ -208,6 +212,39 @@ public class HelloBergurApp extends JFrame {
         if (dialog.isSaved()) {
             refreshCoffeeStatus();
         }
+    }
+
+    private void toggleCoffeeMachine() {
+        CoffeeSettingsDialog.CloudConfig config = CoffeeSettingsDialog.loadConfig(prefs);
+        if (config == null) {
+            coffeeStatusPanel.updateStatus("", MerossCloudClient.ToggleState.UNREACHABLE);
+            return;
+        }
+        coffeeStatusPanel.setLoading(true);
+        var auth = new MerossCloudClient.AuthCredentials(config.token(), config.userid(), config.key(), config.domain());
+        String deviceUuid = config.deviceUuid();
+        String deviceName = config.deviceName();
+        boolean turnOn = lastKnownState != MerossCloudClient.ToggleState.ON;
+
+        new SwingWorker<MerossCloudClient.ToggleState, Void>() {
+            @Override
+            protected MerossCloudClient.ToggleState doInBackground() {
+                return cloudClient.toggleDevice(auth, deviceUuid, turnOn);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    MerossCloudClient.ToggleState state = get();
+                    lastKnownState = state;
+                    coffeeStatusPanel.updateStatus(deviceName, state);
+                } catch (Exception ex) {
+                    lastKnownState = MerossCloudClient.ToggleState.UNREACHABLE;
+                    coffeeStatusPanel.updateStatus(deviceName, MerossCloudClient.ToggleState.UNREACHABLE);
+                }
+                coffeeStatusPanel.setLoading(false);
+            }
+        }.execute();
     }
 
     private void refreshCoffeeStatus() {
@@ -231,8 +268,10 @@ public class HelloBergurApp extends JFrame {
             protected void done() {
                 try {
                     MerossCloudClient.ToggleState state = get();
+                    lastKnownState = state;
                     coffeeStatusPanel.updateStatus(deviceName, state);
                 } catch (Exception ex) {
+                    lastKnownState = MerossCloudClient.ToggleState.UNREACHABLE;
                     coffeeStatusPanel.updateStatus(deviceName, MerossCloudClient.ToggleState.UNREACHABLE);
                 }
                 coffeeStatusPanel.setLoading(false);
